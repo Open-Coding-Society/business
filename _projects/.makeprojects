@@ -1,7 +1,7 @@
 # Business trial projects
 games/gamify:website,business,education
 systems/calendar:business,education
-systems/profile:dev,business,education
+systems/profile:dev,website,business,education
 systems/login:dev,website,business,education
 systems/microblog:dev,website,business,education
 systems/topics:dev,website,business,education
@@ -9,5 +9,6 @@ systems/events:dev,business,education
 systems/gamebuilder:dev,website,business,education
 systems/scraper:business
 systems/messages:dev,business,education
-systems/calls:dev,business
+systems/calls:dev,business,education
 systems/ui-builder:website,business,education
+systems/tour:dev,website,business,education

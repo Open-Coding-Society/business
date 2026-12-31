@@ -24,6 +24,8 @@ export function buildShell({ doc = globalThis.document, registry, say, caps = {}
   const publishState = el(doc, 'strong', { class: 'ocs__status-pill' }, '');
   const undo = iconButton(doc, { name: 'fa-rotate-left', label: say('undo') });
   const redo = iconButton(doc, { name: 'fa-rotate-right', label: say('redo') });
+  const ai = el(doc, 'button', { type: 'button', class: 'ocs__btn ocs__btn--icon small' }, icon(doc, 'fa-wand-magic-sparkles'), say('ai_change_title'));
+  const aiWrap = wrap(ai);
   const deviceButtons = new Map(devices.map((device) => [device.key, el(doc, 'button', {
     type: 'button', class: 'ocs__btn small', 'aria-pressed': 'false', title: say('device_label', { label: device.label }),
   }, device.label)]));
@@ -36,7 +38,7 @@ export function buildShell({ doc = globalThis.document, registry, say, caps = {}
   const realInput = el(doc, 'input', { type: 'checkbox', class: 'ocs__toggle-input', id: 'ui-real-data', 'aria-describedby': 'ui-real-data-help' });
   const realData = el(doc, 'div', { class: 'ui-builder-wrap', hidden: true },
     el(doc, 'label', { class: 'ocs__toggle', title: say('real_data_help') }, realInput, el(doc, 'span', { class: 'ocs__toggle-track', 'aria-hidden': 'true' }), el(doc, 'span', { class: 'ocs__toggle-label' }, say('real_data'))),
-    el(doc, 'small', { id: 'ui-real-data-help', class: 'ui-builder-visually-hidden' }, say('real_data_help')));
+    el(doc, 'small', { id: 'ui-real-data-help', class: 'ocs__sr-only' }, say('real_data_help')));
   const outlineToggle = el(doc, 'button', { type: 'button', class: 'ocs__btn ocs__btn--icon small ui-builder-pane-toggle', 'aria-expanded': 'false', 'aria-controls': 'ui-outline' }, icon(doc, 'fa-list'), say('outline_toggle'));
   const inspectorToggle = el(doc, 'button', { type: 'button', class: 'ocs__btn ocs__btn--icon small ui-builder-pane-toggle', 'aria-expanded': 'false', 'aria-controls': 'ui-inspector' }, icon(doc, 'fa-sliders'), say('inspector_toggle'));
   const preview = el(doc, 'a', { class: 'ocs__btn ocs__btn--icon small', href: '#', target: '_blank', rel: 'noopener' }, icon(doc, 'fa-eye'), say('preview_draft'));
@@ -55,7 +57,7 @@ export function buildShell({ doc = globalThis.document, registry, say, caps = {}
     el(doc, 'div', { class: 'ocs__links ui-builder-bar-group' }, back, title, saveState, publishState),
     el(doc, 'div', { class: 'ocs__links ui-builder-bar-group' }, undo, redo,
       el(doc, 'div', { class: 'ocs__links ui-builder-views', role: 'group', 'aria-label': say('view_group') }, [...viewButtons.values()]), devicesGroup, realData),
-    el(doc, 'div', { class: 'ocs__links ui-builder-bar-group' }, outlineToggle, inspectorToggle, previewWrap, liveWrap, publishWrap,
+    el(doc, 'div', { class: 'ocs__links ui-builder-bar-group' }, aiWrap, outlineToggle, inspectorToggle, previewWrap, liveWrap, publishWrap,
       el(doc, 'div', { class: 'ui-builder-more' }, more, menuWrap)));
 
   const outlinePane = el(doc, 'section', { class: 'ui-builder-pane ui-builder-outline', id: 'ui-outline', 'aria-label': say('outline') });
@@ -187,7 +189,7 @@ export function buildShell({ doc = globalThis.document, registry, say, caps = {}
   setDevice(device);
   setView('preview');
   return {
-    element, title, saveState, publishState, undo, redo, realInput, realData, preview, previewWrap, live, liveWrap,
+    element, title, saveState, publishState, undo, redo, ai, aiWrap, realInput, realData, preview, previewWrap, live, liveWrap,
     publish, publishWrap, menuItems, outlinePane, inspectorPane, iframe, viewport, stage, canvasStatus, failed, reload,
     banners, feedbackText, dismiss, dismissWrap, feedback, outlineToggle, inspectorToggle, viewButtons, codePane,
     get device() { return device; },

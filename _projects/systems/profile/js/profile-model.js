@@ -67,9 +67,11 @@ export function personaSections(allPersonas, selected) {
 }
 
 // The setup checklist at the top of the page. A value of null means that part hasn't loaded yet.
-// Face ID and GitHub are saved in Spring, so a Flask-only site (usesSpring false) leaves them out.
+// Face ID and GitHub are saved in Spring, so a Flask-only site (usesSpring false) leaves them out,
+// and a site without courses or personas leaves out that step. `tour` is the site tour's address and
+// whether this browser has finished it, or null on a site without one.
 export function setupSteps({ classes = null, personaCount = null, faceRegistered = null, gistConnected = null },
-    { usesSpring = true, coursesEnabled = true } = {}) {
+    { usesSpring = true, coursesEnabled = true, personasEnabled = true, tour = null } = {}) {
     const loading = 'Checking…';
     const steps = [
         {
@@ -88,6 +90,9 @@ export function setupSteps({ classes = null, personaCount = null, faceRegistered
             key: 'github', label: 'GitHub', href: '#github', done: gistConnected, needsSpring: true,
             value: gistConnected === null ? loading : (gistConnected ? 'Connected' : 'Not linked'),
         },
+        ...(tour ? [{ key: 'tour', label: 'Site tour', href: tour.url, done: tour.finished, value: tour.finished ? 'Done' : 'Not taken' }] : []),
     ];
-    return steps.filter(step => (usesSpring || !step.needsSpring) && (coursesEnabled || step.key !== 'classes'));
+    return steps.filter(step => (usesSpring || !step.needsSpring)
+        && (coursesEnabled || step.key !== 'classes')
+        && (personasEnabled || step.key !== 'persona'));
 }

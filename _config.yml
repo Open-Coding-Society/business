@@ -8,6 +8,7 @@ baseurl: "/business"
 future: true
 default_course: csse
 google_client_id: 65827797404-ccjleg7jg4g2an8ddpmhnlca4ii2gk8q.apps.googleusercontent.com
+school_verification_enabled: false
 spring: true
 ocs_ai_url: https://ai.opencodingsociety.com
 events:
@@ -147,3 +148,4 @@ exclude:
 courses_enabled: false
 messages_enabled: true
 profile_enabled: true
+personas_enabled: true

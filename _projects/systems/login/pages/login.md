@@ -7,7 +7,7 @@ show_reading_time: false
 ---
 <br>
 
-<script src="https://accounts.google.com/gsi/client" async defer></script>
+{% if site.school_verification_enabled != false %}<script src="https://accounts.google.com/gsi/client" async defer></script>{% endif %}
 
 <div class="login-container">
     <!-- Python Login Form -->
@@ -25,6 +25,7 @@ show_reading_time: false
                 <button type="submit" class="large primary submit-button">Login</button>
             </p>
             <p id="message" style="color: red;"></p>
+            {% if site.school_verification_enabled != false %}
             <!-- Shown after login when a student's verification has lapsed -->
             <div id="reverify" style="display: none; text-align: center;">
                 <h3>School Email Verification</h3>
@@ -38,14 +39,16 @@ show_reading_time: false
                      data-logo_alignment="left"></div>
                 <p id="reverify-status"></p>
             </div>
+            {% endif %}
             <p style="text-align: center;">
-                <a href="{{site.baseurl}}/support?topic=reset">Forgot your password?</a>
+                {% if site.spring == false %}Forgot your password? Ask the person who runs this site to reset it.{% else %}<a href="{{site.baseurl}}/support?topic=reset">Forgot your password?</a>{% endif %}
             </p>
         </form>
     </div>
-    <div class="signup-card">
+    <div class="signup-card" id="signupCard">
         <h1 id="signupTitle">Sign Up</h1>
         <hr>
+        {% if site.school_verification_enabled != false %}
         <!-- Google OAuth Section (initially hidden) -->
         <div id="oauth-verification" style="display: none; text-align: center; margin-bottom: 2rem;">
             <h3 style="color: #6366f1; margin-bottom: 1rem;">🎓 School Email Verification</h3>
@@ -73,19 +76,17 @@ show_reading_time: false
             </button>
             <div id="oauth-status" style="margin-top: 1rem;"></div>
         </div>
+        {% endif %}
         <!-- Signup Form -->
         <form id="signupForm" onsubmit="handleSignupSubmit(event);">
             <div class="form-group">
-                <select id="signupRole">
-                    <option value="student" selected>I am a Student</option>
-                    <option value="mentor">I am a Mentor</option>
-                    <option value="guest" id="guestOption" hidden disabled>I am a guest</option>
+                <select id="signupRole" aria-label="Account type">
+                    {% for type in site.data.projects.login.account_types %}{% unless type.requires_open_window %}
+                    <option value="{{ type.id | escape }}">{{ type.label | escape }}</option>
+                    {% endunless %}{% endfor %}
                 </select>
-                <p id="guest-note" hidden>
-                    A guest can view pages, comment on the microblog and react to posts. It needs no GitHub or school
-                    account, and it lasts only a few hours. Guest sign-up is open until <span id="guest-closes"></span>:
-                    log in with the same account during a later guest window to come back.
-                </p>
+                <p id="signup-note" hidden></p>
+                <p id="signup-window" hidden>Sign-up is open until <span id="signup-closes"></span>.</p>
             </div>
             <div class="form-group">
                 <input type="text" id="name" placeholder="Name" required>
@@ -93,6 +94,7 @@ show_reading_time: false
             <div class="form-group">
                 <input type="text" id="signupUid" placeholder="GitHub ID" required>
             </div>
+            {% if site.courses_enabled != false %}
             <div class="form-group">
                 <input type="text" id="signupSid" placeholder="Student ID" required>
             </div>
@@ -108,8 +110,9 @@ show_reading_time: false
                     <option value="Westview High School">Westview</option>
                 </select>
             </div>
+            {% endif %}
             <div class="form-group">
-                <input type="email" id="signupEmail" placeholder="Personal (not school) Email" required>
+                <input type="email" id="signupEmail" placeholder="{% if site.courses_enabled == false %}Email{% else %}Personal (not school) Email{% endif %}" required>
             </div>
             <div class="form-group">
                 <input type="password" id="signupPassword" placeholder="Password" required>
@@ -143,17 +146,23 @@ show_reading_time: false
     import { loginReturnPath } from '{{site.baseurl}}/assets/js/api/login-return.js';
     import { reverifyNeeded, staffMustVerify, reverify } from '{{site.baseurl}}/assets/js/api/reverify.js';
     import { SPRING_PASSWORD_RULES, meetsSpringPasswordRules, attachPasswordChecklist } from '{{site.baseurl}}/assets/js/api/passwordRules.js';
+    import { AccountTypes } from '{{site.baseurl}}/assets/js/login/account-types.js';
     import { createBackends } from '{{site.baseurl}}/assets/js/login/backend.js';
     import { createSession } from '{{site.baseurl}}/assets/js/login/session.js';
     import { startLoginPage } from '{{site.baseurl}}/assets/js/login/login-page.js';
+    {% if site.data.tour_route %}import { TourState } from '{{site.baseurl}}/assets/js/projects/tour/tour-state.js';{% endif %}
 
     startLoginPage({
         session: createSession(createBackends({ pythonURI, javaURI, fetchOptions, springEnabled })),
         pythonURI, javaURI, fetchOptions, GOOGLE_CLIENT_ID, loginReturnPath,
         reverifyNeeded, staffMustVerify, reverify,
         SPRING_PASSWORD_RULES, meetsSpringPasswordRules, attachPasswordChecklist,
+        AccountTypes, builtInTypes: {{ site.data.projects.login.account_types | jsonify }},
         baseurl,
         profileEnabled: {% if site.profile_enabled == false %}false{% else %}true{% endif %},
+        coursesEnabled: {% if site.courses_enabled == false %}false{% else %}true{% endif %},
+        schoolVerification: {% if site.school_verification_enabled == false %}false{% else %}true{% endif %},
+        {% if site.data.tour_route %}onSignedUp: uid => TourState.ofPage().invite(uid), // the tour welcomes them once they sign in{% endif %}
     });
 </script>
 

@@ -40,10 +40,64 @@ with `spring: false`.
 
 Many pages that use Spring don't read it yet, such as `/dm`, `/calendar` and
 the announcement chats, and some links still lead to pages that call Spring: Profile's
-Reset password (`/support`) and Skill Passport (`/analytics-dashboard`), and the
-toolkit sidebar's Calendar and Bathroom Pass. View Grades moved to the Grades sidebar.
+Skill Passport (`/analytics-dashboard`), and the toolkit sidebar's Calendar and Bathroom
+Pass. The password reset on `/support` needs Spring too, so a Flask-only `/login` doesn't
+link to it: Profile changes the password, and an admin can reset a forgotten one in Flask. View Grades moved to the Grades sidebar.
+
+## School email check
+
+`school_verification_enabled` in `_config.yml` says whether a student proves their school
+email with Google before signing up on `/login`. It is `true` on this site. Each OCS kit
+sets it to `false` in its own `_config.preview.yml`
+(`_projects/systems/ocs-in-a-kit/<kit>/`), next to `spring` and `courses_enabled`. Leaving
+it out keeps the check.
+
+| | `true` (this site) | `false` (the kits) |
+|---|---|---|
+| Student sign-up | Google step, then Flask with the Google token | straight to Flask |
+| Google's script and buttons | on the page | left out |
+| A student's yearly verification has lapsed | Google button after login | asks a Teacher or Admin, with Continue |
+
+With `courses_enabled: false` (Website and Business), `/login` and `/signup` also leave out
+the student ID and high school, as Profile does.
+
+Flask has its own rule, in its `model/dataconfigs/account_types.json`: an account type with
+`google_verified_domains` stays inactive until Google or a Teacher or Admin verifies it. The
+page can't change that, so when Flask answers that the account is inactive, sign-up and login
+both say an admin has to approve it.
+
+A kit with its own Flask can let students in right away. In the `student` entry of that file,
+set `google_verified_domains` to `[]`, remove `google_signin_domains` and `google_prompt`
+(Flask won't start if they stay), add `"active_on_signup": true`, and restart Flask.
 
 What Profile does in each is in the [Profile README](../profile/README.md#flask-only-or-flask--spring).
+
+## Account types on the sign-up form
+
+The "I am a…" list on `/login` is Flask's data. The page asks for it once
+(`GET /api/signup-options`), shows each type's `label`, and follows what the type says about
+itself:
+
+| Flask's field | What the form does |
+|---|---|
+| `asks_school` | asks for a student ID and high school (only on a site with courses) |
+| `email_required` | makes the email required, or optional |
+| `google_step` | sends the person to Google first (only with `school_verification_enabled`) |
+| `spring_account` | also creates a Spring account (only with `spring: true`) |
+| `note` | shown under the list when the type is chosen |
+| `requires_open_window` | offers the type only while the Guest Window is open, and says when it closes |
+
+To add a type or rename one, edit `account_types` in Flask's
+`model/dataconfigs/account_types.json` and restart Flask. Nothing in Pages changes. That is how
+each kit can have its own names, such as User and Advisor on a Business site.
+
+When the only type is one that needs the Guest Window, the Sign Up card shows only while the
+window is open.
+
+`data/account_types.yml` has the same fields for our student, mentor and guest. The form uses it
+until Flask answers, and keeps it when Flask can't be reached or sends no usable list.
+
+`/signup`, `/guestlogin` and the microblog's own small sign-up form don't read this list yet.
 
 ## Files
 
@@ -60,6 +114,8 @@ git-ignored, and `make` (or `make dev`) writes them again from here.
 | `js/navbar-login.js` | `assets/js/login/navbar-login.js` | the navbar's signed-in state, `startNavbarLogin`, started by the site header |
 | `js/session.js` | `assets/js/login/session.js` | `FlaskSession`, `SpringSession` and `createSession` |
 | `js/backend.js` | `assets/js/login/backend.js` | `Backend`, `BackendError` and `createBackends` |
+| `js/account-types.js` | `assets/js/login/account-types.js` | `AccountTypes`, which reads the account types the sign-up form offers |
+| `data/account_types.yml` | `_data/projects/login/account_types.yml` | the account types to offer when Flask can't be asked |
 | `js/logout.js` | `assets/js/api/logout.js` | `handleLogout` |
 | `js/password-rules.js` | `assets/js/api/passwordRules.js` | the password rule and checklist, also used by `/support` and the microblog |
 | `js/password-fields.js` | `assets/js/api/passwordFields.js` | Show/Hide and the Caps Lock hint on password fields |

@@ -2,17 +2,25 @@
 // SpringSession on a site that also runs Spring, so the page asks the session (usesSpring,
 // createsSpringAccount) and never reads the site's spring setting itself.
 // It is published to assets/js/login/, so the page's starter passes in every shared helper.
+// schoolVerification: a student proves their school email with Google. coursesEnabled: a student gives
+// a student ID and high school. The page leaves out what the site has turned off.
+// builtInTypes: the account types to offer until Flask sends its own (see account-types.js).
 export function startLoginPage({
     session, pythonURI, javaURI, fetchOptions, GOOGLE_CLIENT_ID, loginReturnPath,
     reverifyNeeded, staffMustVerify, reverify,
     SPRING_PASSWORD_RULES, meetsSpringPasswordRules, attachPasswordChecklist,
-    baseurl, profileEnabled = true,
+    AccountTypes, builtInTypes,
+    baseurl, profileEnabled = true, coursesEnabled = true, schoolVerification = true,
+    onSignedUp = () => {}, // told the new account's user ID, once Flask has created it
 }) {
+
+    const NEEDS_APPROVAL = 'An admin of this site has to approve it before you can use it.';
 
     // Capture once so failed attempts and verification steps retain the destination.
     const returnPath = loginReturnPath(window.location.href, document.referrer, baseurl);
 
     let signupFormData = {};
+    let submittedType;  // signupFormData's account type: Flask's list may arrive while a sign-up is under way
     let validationTimeout = null;
 
     // Password validation with debouncing (1.5 second delay)
@@ -112,7 +120,7 @@ export function startLoginPage({
         }
     }
 
-    function updateOverallStatus(springErrorMessage = '', flaskErrorMessage = '') {
+    function updateOverallStatus(springErrorMessage = '', flaskErrorMessage = '', needsApproval = false) {
         const flaskEl = document.getElementById('flaskStatus');
         const springEl = document.getElementById('springStatus');
         const overallEl = document.getElementById('overallStatus');
@@ -122,19 +130,21 @@ export function startLoginPage({
         const flaskError = flaskEl.classList.contains('error');
         const springError = springEl.classList.contains('error');
 
+        const nextStep = needsApproval ? NEEDS_APPROVAL : 'You can now login.';
+
         overallEl.classList.remove('hidden', 'success', 'partial', 'error');
 
-        // A Flask-only site (spring: false in _config.yml), or a guest, creates the account in Flask alone.
-        if (!signupCreatesSpringAccount()) {
+        // A Flask-only site (spring: false in _config.yml), or a type such as a guest, has an account in Flask alone.
+        if (!session.createsSpringAccount(submittedType)) {
             overallEl.classList.add(flaskSuccess ? 'success' : 'error');
             overallEl.textContent = flaskSuccess
-                ? '🎉 Account created! You can now login.'
+                ? `🎉 Account created! ${nextStep}`
                 : `❌ Signup failed: ${flaskErrorMessage || 'the account could not be created.'} Please check your details and try again.`;
             return;
         }
         if (flaskSuccess && springSuccess) {
             overallEl.classList.add('success');
-            overallEl.textContent = '🎉 Account created on both backends! You can now login.';
+            overallEl.textContent = `🎉 Account created on both backends! ${nextStep}`;
         } else if (flaskSuccess && springError) {
             overallEl.classList.add('partial');
             // Without a Spring account, DMs, calendar and announcements fail after login,
@@ -153,72 +163,94 @@ export function startLoginPage({
         }
     }
 
-    // Whether this sign-up also creates a Spring account: never on a Flask-only site, or for a guest.
-    function signupCreatesSpringAccount() {
-        return session.createsSpringAccount(signupFormData);
-    }
-
     // A Flask-only site has no Spring account, so sign-up shows only Flask's status.
     if (!session.usesSpring) document.getElementById('springStatus').style.display = 'none';
 
-    // The schools to choose from are Flask's data (GET /api/signup-options). The list in the markup stays
-    // as what is offered when Flask cannot be asked, such as a Flask that has not been updated yet.
-    async function offerSchools() {
+    // Flask's answer to a question the form asks before anyone has an account, or null when there is none.
+    async function askFlask(path) {
         try {
-            const response = await fetch(`${pythonURI}/api/signup-options`, fetchOptions);
-            const options = response.ok ? await response.json() : null;
-            if (!options || !Array.isArray(options.schools) || options.schools.length === 0) return;
-            const select = document.getElementById('signupSchool');
-            const chosen = select.value;
-            const placeholder = select.querySelector('option[value=""]');
-            select.replaceChildren(placeholder, ...options.schools.map(school => {
-                const option = document.createElement('option');
-                option.value = school.name;
-                option.textContent = school.label;  // text, never markup
-                return option;
-            }));
-            // a school picked before Flask answered stays picked, if Flask still offers it
-            select.value = options.schools.some(school => school.name === chosen) ? chosen : '';
+            const response = await fetch(`${pythonURI}${path}`, fetchOptions);
+            return response.ok ? await response.json() : null;
         } catch (_) {
-            // keep the markup's own list
+            return null;
         }
     }
-    offerSchools();
 
-    // A guest can sign up only while a Teacher or Admin has the Guest Window open, so the option is
-    // offered only then. If Flask cannot be asked, it stays hidden.
-    async function offerGuestOption() {
-        try {
-            const response = await fetch(`${pythonURI}/api/guest/window`, fetchOptions);
-            const guestWindow = response.ok ? await response.json() : null;
-            if (!guestWindow || guestWindow.open !== true) return;
-            const option = document.getElementById('guestOption');
-            option.hidden = false;
-            option.disabled = false;
-            // Flask gives UTC with no zone mark: say so, so the time shown is the visitor's own
-            document.getElementById('guest-closes').textContent =
-                new Date(guestWindow.closes_at + 'Z').toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        } catch (_) {
-            // no Guest Window to offer
-        }
+    function optionFor(value, label) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;  // text, never markup
+        return option;
     }
-    offerGuestOption();
 
-    // A mentor or a guest has no student ID or school, so those fields are hidden and not required.
-    // A guest is asked for an email only to keep one account, so it is optional for them.
-    document.getElementById('signupRole').addEventListener('change', function () {
-        const noSchool = this.value === 'mentor' || this.value === 'guest';
+    // The schools to choose from are Flask's data. The list in the markup stays as what is offered when
+    // Flask cannot be asked, such as a Flask that has not been updated yet.
+    function offerSchools(schools) {
+        if (!Array.isArray(schools) || schools.length === 0) return;
+        const select = document.getElementById('signupSchool');
+        const chosen = select.value;
+        const placeholder = select.querySelector('option[value=""]');
+        select.replaceChildren(placeholder, ...schools.map(school => optionFor(school.name, school.label)));
+        // a school picked before Flask answered stays picked, if Flask still offers it
+        select.value = schools.some(school => school.name === chosen) ? chosen : '';
+    }
+
+    const typeSelect = document.getElementById('signupRole');
+    const emailPlaceholder = document.getElementById('signupEmail').placeholder;
+    let accountTypes = AccountTypes.read(builtInTypes) ?? [];
+    let typeChosen = false;           // someone picked a type, so it stays picked when Flask answers
+    let windowOpen = false;           // whether the Guest Window is open, and when it closes on the visitor's clock
+    let windowCloses = '';
+    let signupType;                   // the chosen type, which the form follows
+
+    // A site whose types all need the Guest Window has nothing to offer while it is closed, so the whole card goes.
+    function offerTypes(preferred) {
+        const offered = AccountTypes.offered(accountTypes, windowOpen);
+        document.getElementById('signupCard').style.display = offered.length > 0 ? '' : 'none';
+        if (offered.length === 0) return;
+        const type = AccountTypes.choose(offered, typeChosen ? typeSelect.value : preferred, preferred);
+        typeSelect.replaceChildren(...offered.map(({ id, label }) => optionFor(id, label)));
+        typeSelect.value = type.id;
+        followType();
+    }
+
+    // The form asks only for what the chosen type needs, and a field it hides is not required.
+    function followType() {
+        signupType = AccountTypes.choose(accountTypes, typeSelect.value);
         const email = document.getElementById('signupEmail');
-        email.required = this.value !== 'guest';
-        email.placeholder = this.value === 'guest' ? 'Email (optional, helps you keep one account)' : 'Personal (not school) Email';
-        document.getElementById('guest-note').hidden = this.value !== 'guest';
-        if (session.usesSpring) document.getElementById('springStatus').style.display = session.createsSpringAccount({ accountType: this.value }) ? '' : 'none';
-        ['signupSid', 'signupSchool'].forEach(id => {
+        email.required = signupType.emailRequired;
+        email.placeholder = signupType.emailRequired ? emailPlaceholder : 'Email (optional, helps you keep one account)';
+        const note = document.getElementById('signup-note');
+        note.textContent = signupType.note;
+        note.hidden = signupType.note === '';
+        document.getElementById('signup-closes').textContent = windowCloses;
+        document.getElementById('signup-window').hidden = !signupType.needsWindow || windowCloses === '';
+        if (session.usesSpring) document.getElementById('springStatus').style.display = session.createsSpringAccount(signupType) ? '' : 'none';
+        if (coursesEnabled) ['signupSid', 'signupSchool'].forEach(id => {
             const field = document.getElementById(id);
-            field.required = !noSchool;
-            field.closest('.form-group').style.display = noSchool ? 'none' : '';
+            field.required = signupType.asksSchool;
+            field.closest('.form-group').style.display = signupType.asksSchool ? '' : 'none';
         });
+    }
+
+    typeSelect.addEventListener('change', () => {
+        typeChosen = true;
+        followType();
     });
+
+    // Both answers are waited for, so a type that needs the Guest Window never shows and then goes away.
+    async function askSignupOptions() {
+        const [options, guestWindow] = await Promise.all([askFlask('/api/signup-options'), askFlask('/api/guest/window')]);
+        if (coursesEnabled) offerSchools(options?.schools);
+        accountTypes = AccountTypes.read(options?.account_types) ?? accountTypes;
+        windowOpen = guestWindow?.open === true;
+        // Flask gives UTC with no zone mark: say so, so the time shown is the visitor's own
+        const closes = new Date(`${guestWindow?.closes_at}Z`);
+        if (windowOpen && !Number.isNaN(closes.getTime())) windowCloses = closes.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        offerTypes(options?.default_account_type);
+    }
+    offerTypes(typeSelect.value);  // the browser may have kept the type from an earlier visit
+    askSignupOptions();
 
     window.handleSignupSubmit = function(event) {
         event.preventDefault();
@@ -235,11 +267,11 @@ export function startLoginPage({
             return;
         }
 
-        // A mentor or a guest has no student ID or school: do not send what was typed before the role changed.
-        const role = document.getElementById("signupRole").value;
-        const hasSchool = role !== 'mentor' && role !== 'guest';
+        // What was typed into a field before the type changed is not sent when the type doesn't ask for it.
+        const hasSchool = signupType.asksSchool && coursesEnabled;
 
         // Store form data
+        submittedType = signupType;
         signupFormData = {
             name: document.getElementById("name").value,
             uid: document.getElementById("signupUid").value,
@@ -247,17 +279,16 @@ export function startLoginPage({
             school: hasSchool ? document.getElementById("signupSchool").value : '',
             email: document.getElementById("signupEmail").value,
             password: document.getElementById("signupPassword").value,
-            accountType: document.getElementById("signupRole").value,
+            accountType: signupType.id,
         };
-        if (role === 'guest' && !signupFormData.email) delete signupFormData.email;  // optional for a guest
+        if (!signupType.emailRequired && !signupFormData.email) delete signupFormData.email;
 
-        // A mentor cannot use a school email, so they skip it and wait for a Teacher/Admin
-        // to verify the account. A guest needs no verification at all. A student verifies with
-        // Google first.
-        if (signupFormData.accountType === 'mentor' || signupFormData.accountType === 'guest') {
-            signup();
-        } else {
+        // A type with a Google step verifies a school email first, on a site that asks for it. Any other
+        // account waits for a Teacher or Admin when Flask says it has to.
+        if (signupType.googleStep && schoolVerification) {
             showOAuthVerification();
+        } else {
+            signup();
         }
     }
 
@@ -391,16 +422,24 @@ export function startLoginPage({
                 if (springLock) showSpringLockWarning(springLock);
                 else showSpringLoginWarning();
             };
-            if (reverifyNeeded(flaskBody)) {
+            // Flask lets an account that isn't approved yet sign in, then refuses everything else.
+            if (flaskBody?.user?.active === false) {
+                stayOnPage();
+                showNotice(`Your account isn't approved yet. ${NEEDS_APPROVAL} `, finish);
+                return;
+            }
+            const lapsed = reverifyNeeded(flaskBody);
+            if (lapsed && schoolVerification) {
                 stayOnPage();
                 reverifying = true;
                 afterReverify = finish;
                 document.getElementById('reverify').style.display = 'block';
                 return;
             }
-            if (staffMustVerify(flaskBody)) {
+            if (lapsed || staffMustVerify(flaskBody)) {
                 stayOnPage();
-                showStaffVerifyNotice(finish);
+                // Only a Teacher or Admin can verify a Mentor, or anyone on a site without the Google check.
+                showNotice('Your verification has lapsed. Ask your Teacher or Admin to verify your account. ', finish);
                 return;
             }
             finish();
@@ -421,9 +460,8 @@ export function startLoginPage({
         const why = error.status === 403 && error.body && error.body.message;
         return 'Login error: ' + error.status + (why ? ' - ' + why : '');
     }
-    // A Mentor's verification has lapsed. Only a Teacher or Admin can verify it, and the
-    // account still works, so say so and let them carry on.
-    function showStaffVerifyNotice(finish) {
+    // Signed in, but there is something to know first: say it, with a link to carry on.
+    function showNotice(text, finish) {
         const messageEl = document.getElementById('message');
         const carryOn = springLink(profileEnabled ? `${baseurl}/profile` : `${baseurl}/`, 'Continue');
         carryOn.addEventListener('click', (event) => {
@@ -431,10 +469,7 @@ export function startLoginPage({
             finish();
         });
         messageEl.innerHTML = '';
-        messageEl.append(
-            'Your verification has lapsed. Ask your Teacher or Admin to verify your account. ',
-            carryOn,
-        );
+        messageEl.append(text, carryOn);
     }
     // Flask accepted the login but Spring did not. The navbar would still show the
     // user as signed in, while every Spring feature returns 401, so say so here.
@@ -524,34 +559,26 @@ export function startLoginPage({
         signupButton.classList.add("disabled");
         // Reset status indicators
         updateBackendStatus('flask', 'pending');
-        if (signupCreatesSpringAccount()) updateBackendStatus('spring', 'pending');
+        if (session.createsSpringAccount(submittedType)) updateBackendStatus('spring', 'pending');
         document.getElementById('overallStatus').classList.add('hidden');
 
-        const data = signupFormData && Object.keys(signupFormData).length > 0 ? signupFormData : {
-            name: document.getElementById("name").value,
-            uid: document.getElementById("signupUid").value,
-            sid: document.getElementById("signupSid").value,
-            school: document.getElementById("signupSchool").value,
-            email: document.getElementById("signupEmail").value,
-            password: document.getElementById("signupPassword").value,
-        };
-
-        // Never log `data`: it holds the plaintext password and the Google ID token.
+        // Never log signupFormData: it holds the plaintext password and the Google ID token.
 
         try {
             // Flask is the blocking source of truth for auth/signup: the session rejects when it refuses.
-            const { spring } = await session.signUp(data);
+            const { spring, needsApproval } = await session.signUp(signupFormData, submittedType);
 
             updateBackendStatus('flask', 'success');
+            if (!submittedType.needsWindow) onSignedUp(signupFormData.uid);
             if (!spring) {
-                setTimeout(updateOverallStatus, 500);
+                setTimeout(() => updateOverallStatus('', '', needsApproval), 500);
                 return;
             }
 
             // Spring is best-effort; do not block signup success on this path.
             spring.then(({ created, error }) => {
                 updateBackendStatus('spring', created ? 'success' : 'error');
-                setTimeout(() => updateOverallStatus(error), 500);
+                setTimeout(() => updateOverallStatus(error, '', needsApproval), 500);
             });
         } catch (error) {
             console.error("Flask signup error:", error);

@@ -5,6 +5,7 @@
 @import "mixins/motion"; // press, enter, leave, stagger, flap and land, from the motion tokens
 @import "base/code";
 @import "base/tables";
+@import "base/full-width"; // pages with full_width: true, and Capstone
 @import "elements/viewer";
 @import "bathroom";
 @import "blogs";
@@ -39,7 +40,7 @@
 @import "stack-clicker";
 @import "theme/user-preferences";
 @import "theme/seasonal";
-// aesthetihawk stuff
+// OpenCS materials and elements
 @import "materials/main.scss";
 @import "elements/main.scss";
 @import "natm-2025-tri1.scss";
