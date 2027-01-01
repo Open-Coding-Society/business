@@ -2612,6 +2612,7 @@
   "scripts/test_repo_docs_import_errors.rb",
   "scripts/test_repo_docs_links.rb",
   "scripts/test_repo_docs_source.rb",
+  "scripts/test_spring_hacks.rb",
   "scripts/test_support/curriculum_report.rb",
   "scripts/test_support/repo_docs_helper.rb",
   "scripts/test_system_project_distribution.rb",
